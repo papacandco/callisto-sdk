@@ -118,10 +118,10 @@ describe("CallistoLogger wire format", () => {
     });
   });
 
-  it("uses version 1.3.0 matching package.json", async () => {
+  it("uses version 1.4.0 matching package.json", async () => {
     const pkg = await import("../package.json", { with: { type: "json" } });
     expect(SDK_VERSION).toBe(pkg.default.version);
-    expect(SDK_VERSION).toBe("1.3.0");
+    expect(SDK_VERSION).toBe("1.4.0");
   });
 
   it("omits the environment, empty attributes and absent trace ids; defaults service.name", async () => {
