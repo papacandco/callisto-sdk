@@ -40,6 +40,14 @@ export interface Balance {
 }
 
 // ---- SMS ----
+/**
+ * Options of a send call. idempotencyKey: a unique value per send (a UUID);
+ * retrying with the same key and params runs and bills the send only once.
+ */
+export interface SendOptions {
+  idempotencyKey?: string;
+}
+
 export interface SendSmsParams {
   sender: string;
   to: string | string[];

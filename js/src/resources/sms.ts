@@ -1,13 +1,16 @@
 import type { Transport } from "../http.js";
 import type {
-  SendSmsParams, SendSmsResult, ListSmsParams, Paginated, SmsMessage,
+  SendSmsParams, SendSmsResult, ListSmsParams, Paginated, SmsMessage, SendOptions,
 } from "../models.js";
 
 export class SmsResource {
   constructor(private readonly t: Transport) {}
 
-  send(params: SendSmsParams): Promise<SendSmsResult> {
-    return this.t.request<SendSmsResult>("POST", "/sms/send", { body: params });
+  send(params: SendSmsParams, options: SendOptions = {}): Promise<SendSmsResult> {
+    return this.t.request<SendSmsResult>("POST", "/sms/send", {
+      body: params,
+      idempotencyKey: options.idempotencyKey,
+    });
   }
 
   list(params: ListSmsParams = {}): Promise<Paginated<SmsMessage>> {

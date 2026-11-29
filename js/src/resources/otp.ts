@@ -3,14 +3,14 @@ import {
   OtpProvider,
   type SendOtpParams, type SendOtpResult,
   type VerifyOtpParams, type VerifyOtpResult,
-  type ListOtpsParams, type Paginated, type Otp,
+  type ListOtpsParams, type Paginated, type Otp, type SendOptions,
 } from "../models.js";
 import { ValidationError } from "../errors.js";
 
 export class OtpResource {
   constructor(private readonly t: Transport) {}
 
-  async send(params: SendOtpParams): Promise<SendOtpResult> {
+  async send(params: SendOtpParams, options: SendOptions = {}): Promise<SendOtpResult> {
     if (params.provider === OtpProvider.Whatsapp && !params.instance_code) {
       const err = new ValidationError(
         "instance_code is required when provider is whatsapp",
@@ -32,7 +32,10 @@ export class OtpResource {
     // consistency, but the server reads it as `instanceCode` on the wire.
     if (params.instance_code !== undefined) body.instanceCode = params.instance_code;
 
-    return this.t.request<SendOtpResult>("POST", "/otp/send", { body });
+    return this.t.request<SendOtpResult>("POST", "/otp/send", {
+      body,
+      idempotencyKey: options.idempotencyKey,
+    });
   }
 
   verify(params: VerifyOtpParams): Promise<VerifyOtpResult> {

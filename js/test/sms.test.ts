@@ -16,6 +16,31 @@ describe("sms", () => {
     expect(captured[0].url).toBe("https://api.test/v1/sms/send");
     expect(captured[0].body).toEqual({ sender: "Acme", to: "+2250700000000", message: "Hi" });
     expect(res.status).toBe("sent");
+    expect(captured[0].headers["idempotency-key"]).toBeUndefined();
+  });
+
+  it("send passes idempotencyKey as the Idempotency-Key header", async () => {
+    const { fetch, captured } = mockFetch(200, {
+      total_amount: 5, available_credit: 95, status: "sent",
+      recipient_count: 1, scheduled: false, messages: [],
+    });
+    const client = new CallistoClient(opts, fetch);
+    await client.sms.send(
+      { sender: "Acme", to: "+2250700000000", message: "Hi" },
+      { idempotencyKey: "order-42" },
+    );
+    expect(captured[0].headers["idempotency-key"]).toBe("order-42");
+    expect(captured[0].body).toEqual({ sender: "Acme", to: "+2250700000000", message: "Hi" });
+  });
+
+  it("otp, notify and whatsapp sends pass idempotencyKey too", async () => {
+    const { fetch, captured } = mockFetch(200, { status: "queued" });
+    const client = new CallistoClient(opts, fetch);
+    await client.otp.send({ to: "+2250700000000" }, { idempotencyKey: "k-otp" });
+    await client.notify.send({ topic: "t", sms: [{ to: "+225" }] }, { idempotencyKey: "k-notify" });
+    await client.whatsapp.sendText("INST", { to: "+2250700000000", message: "Hi" } as never, { idempotencyKey: "k-wa" });
+    expect(captured.map((c) => c.headers["idempotency-key"])).toEqual(["k-otp", "k-notify", "k-wa"]);
+    expect(captured[2].url).toBe("https://api.test/v1/whatsapp/INST/send/text");
   });
 
   it("list GETs /sms/messages with pagination query", async () => {

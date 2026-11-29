@@ -7,6 +7,8 @@ export type Query = Record<string, string | number | boolean | undefined>;
 export interface RequestOptions {
   body?: unknown;
   query?: Query;
+  /** Sent as the Idempotency-Key header: a retry with the same key runs once. */
+  idempotencyKey?: string;
 }
 
 export class Transport {
@@ -66,6 +68,9 @@ export class Transport {
       authorization: this.authHeader(),
       accept: "application/json",
     };
+    if (opts.idempotencyKey) {
+      headers["idempotency-key"] = opts.idempotencyKey;
+    }
     const init: RequestInit = { method, headers };
     if (opts.body !== undefined) {
       headers["content-type"] = "application/json";

@@ -3,7 +3,7 @@ import type {
   CreateInstanceParams, WhatsAppInstance, WhatsAppMessage,
   SendWaTextParams, SendWaMediaParams, SendWaButtonsParams,
   SendWaLocationParams, SendWaListParams, SendWaResult,
-  ListWaMessagesParams, Paginated,
+  ListWaMessagesParams, Paginated, SendOptions,
 } from "../models.js";
 
 export class WhatsAppResource {
@@ -51,23 +51,30 @@ export class WhatsAppResource {
     return this.t.request("GET", `/whatsapp/messages/${this.enc(messageId)}`);
   }
 
-  sendText(code: string, params: SendWaTextParams): Promise<SendWaResult> {
-    return this.t.request("POST", `/whatsapp/${this.enc(code)}/send/text`, { body: params });
+  sendText(code: string, params: SendWaTextParams, options: SendOptions = {}): Promise<SendWaResult> {
+    return this.send(code, "text", params, options);
   }
 
-  sendMedia(code: string, params: SendWaMediaParams): Promise<SendWaResult> {
-    return this.t.request("POST", `/whatsapp/${this.enc(code)}/send/media`, { body: params });
+  sendMedia(code: string, params: SendWaMediaParams, options: SendOptions = {}): Promise<SendWaResult> {
+    return this.send(code, "media", params, options);
   }
 
-  sendButtons(code: string, params: SendWaButtonsParams): Promise<SendWaResult> {
-    return this.t.request("POST", `/whatsapp/${this.enc(code)}/send/buttons`, { body: params });
+  sendButtons(code: string, params: SendWaButtonsParams, options: SendOptions = {}): Promise<SendWaResult> {
+    return this.send(code, "buttons", params, options);
   }
 
-  sendLocation(code: string, params: SendWaLocationParams): Promise<SendWaResult> {
-    return this.t.request("POST", `/whatsapp/${this.enc(code)}/send/location`, { body: params });
+  sendLocation(code: string, params: SendWaLocationParams, options: SendOptions = {}): Promise<SendWaResult> {
+    return this.send(code, "location", params, options);
   }
 
-  sendList(code: string, params: SendWaListParams): Promise<SendWaResult> {
-    return this.t.request("POST", `/whatsapp/${this.enc(code)}/send/list`, { body: params });
+  sendList(code: string, params: SendWaListParams, options: SendOptions = {}): Promise<SendWaResult> {
+    return this.send(code, "list", params, options);
+  }
+
+  private send(code: string, kind: string, params: unknown, options: SendOptions): Promise<SendWaResult> {
+    return this.t.request("POST", `/whatsapp/${this.enc(code)}/send/${kind}`, {
+      body: params,
+      idempotencyKey: options.idempotencyKey,
+    });
   }
 }
