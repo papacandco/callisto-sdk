@@ -137,6 +137,18 @@ const result = await client.sms.send({
 console.log(result.status, result.recipient_count, result.available_credit);
 ```
 
+Every send method (`sms.send`, `otp.send`, `notify.send`, `whatsapp.sendText`/`sendMedia`/`sendButtons`/`sendLocation`/`sendList`) takes an optional last argument `{ idempotencyKey }`, sent as the `Idempotency-Key` header. Retrying with the same key and the same params runs and bills the send only once for 24 hours; the retry gets the first answer back, so its `available_credit` dates from the first call. The same key with other params is refused (422), and a key whose first request is still running answers 409.
+
+```ts
+import { randomUUID } from "node:crypto";
+
+const key = randomUUID(); // keep it with the order, reuse it on every retry
+const result = await client.sms.send(
+  { sender: "Acme", to: "+2250700000000", message: "Your code: 4821" },
+  { idempotencyKey: key },
+);
+```
+
 #### `sms.list(params?)` → [`Paginated<SmsMessage>`](#paginatedt)
 
 | Param        | Type     | Required | Description                                     |

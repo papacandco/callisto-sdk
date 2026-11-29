@@ -3,7 +3,7 @@ import { CallistoError, RateLimitError } from "./errors.js";
 import { maskLines, maskSecrets } from "./scrub.js";
 
 /** SDK version reported in `context.sdk.version`. Mirrors package.json. */
-export const SDK_VERSION = "1.3.0";
+export const SDK_VERSION = "1.4.0";
 
 export type ErrorLevel = "fatal" | "error" | "warning" | "info";
 

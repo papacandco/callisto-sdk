@@ -1,6 +1,6 @@
 {
   "name": "callisto-sdk",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Official Callisto messaging API SDK for JavaScript/TypeScript",
   "license": "MIT",
   "type": "module",
