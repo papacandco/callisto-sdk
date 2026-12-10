@@ -954,6 +954,140 @@ There is no framework adapter (winston, pino) in this version; call the logger d
 
 **Do not log passwords, tokens, card numbers or other secrets.** The SDK sends what you give it, and callisto-logs stores it as received: nothing is masked. Remove secrets and personal data you do not need before logging (platform terms, CGU 7.6).
 
+## Auth
+
+`callisto-sdk/auth` is the client for **Callisto Auth**, the sign-in service for the users of your own apps (Cloud → Auth in the dashboard). It has two halves that share nothing but the project:
+
+- **Client side** (browser or web view): `CallistoAuth`, with the **publishable** key (`apk_…`). Never put the secret key in a browser.
+- **Server side** (your Node backend): `createVerifier`, `requireTrust`, and the MCP helpers. They only need the project's public keys.
+
+```ts
+import { CallistoAuth, browserStorage } from "callisto-sdk/auth";
+
+const auth = new CallistoAuth({
+  url: "https://auth.callistosignal.com",
+  projectRef: "abcdefghij12",          // Cloud → Auth → your project
+  publishableKey: "apk_…",
+  storage: browserStorage(),           // default: memory only
+});
+```
+
+Add your site to the project's allowed origins (Settings), or the browser blocks the calls.
+
+### Sign in
+
+```ts
+await auth.signUp({ email, password, displayName });
+await auth.signIn({ email, password });
+
+const { challengeId } = await auth.emailOtp.start({ email });
+await auth.emailOtp.verify({ challengeId, code });
+
+const phone = await auth.phoneOtp.start({ phone: "+2250707070707", channel: "whatsapp" });
+await auth.phoneOtp.verify({ challengeId: phone.challengeId, code });
+
+await auth.signInWithMagicLink({ email, redirectTo: "https://app.example.com/auth/callback" });
+auth.signInWithSocial("google", "https://app.example.com/auth/callback");
+```
+
+`redirectTo` must be one of the project's registered redirect URLs. A magic link and a social sign-in come back to it with the tokens in the URL **fragment**; read them on that page and clean the URL:
+
+```ts
+const session = await auth.sessionFromUrl();   // null when there is nothing to read
+history.replaceState(null, "", location.pathname);
+```
+
+Links that leave from a browser navigation (the social redirect, the e-mailed link) cannot send the `X-Callisto-Key` header, so they carry the project as `?p=<ref>`. The SDK builds them for you (`auth.socialUrl(provider, redirectTo)`).
+
+### Session and refresh
+
+```ts
+const token = await auth.getAccessToken();      // refreshed shortly before it expires
+fetch("/api/orders", { headers: { Authorization: `Bearer ${token}` } });
+
+const off = auth.onAuthStateChange((event, session) => { /* signed_in | refreshed | signed_out */ });
+await auth.signOut();
+```
+
+The refresh token **rotates on every use**, and a rotated token presented twice is treated as theft and closes the whole session. The SDK therefore sends one refresh at a time however many calls ask at once. If you keep tokens somewhere else, give `storage` a `getItem` / `setItem` / `removeItem` object.
+
+### Passkeys
+
+```ts
+import { passkeysSupported } from "callisto-sdk/auth";
+
+await auth.passkeys.register({ name: "My phone" });   // signed in
+const session = await auth.passkeys.signIn({ email }); // or no argument for a discoverable passkey
+await auth.passkeys.list();
+await auth.passkeys.remove(id);
+```
+
+The project must have a relying party id and origins (Cloud → Auth → Security); otherwise the server answers `passkeys_not_configured`.
+
+### Policies and step-up
+
+A project defines, per action, how sure it must be of the user (Cloud → Auth → Policies). The decision is the server's:
+
+```ts
+const result = await auth.require("withdraw");
+if (!result.ok) {
+  // result.required = { min_trust, methods, max_age_seconds }
+  await result.stepUp.startOtp();               // a code to the user's own phone or e-mail
+  await result.stepUp.verifyOtp(code);          // the session now has a higher `trust`
+  // or: await result.stepUp.verifyPasskey();
+}
+```
+
+**Always check again on your server** before acting (below): the browser is not a place to enforce a policy.
+
+### Organizations
+
+```ts
+const org = await auth.orgs.create({ name: "Acme" });
+await auth.orgs.switch(org.id);                 // new tokens carry org_id and org_role
+await auth.orgs.invite(org.id, { target: "bob@example.com", channel: "email", role: "member" });
+await auth.orgs.acceptInvitation(token);
+```
+
+### Errors
+
+Calls reject with `AuthApiError` (`status`, `code` such as `invalid_grant`, `weak_password`, `otp_refused`, `step_up_required`, `provider_unavailable`; `body` holds the extra fields; `retryAfter` when the server asks you to wait) or `AuthClientError` (`network`, `no_session`, `passkey_cancelled`, `passkeys_unsupported`). A paid check whose operator is not connected yet answers `503 provider_unavailable`: fall back to a code.
+
+### Your backend: verify tokens and require a trust level
+
+```ts
+import express from "express";
+import { createVerifier, requireTrust } from "callisto-sdk/auth";
+
+const verifier = createVerifier({ url: "https://auth.callistosignal.com", projectRef: "abcdefghij12" });
+const app = express();
+
+app.get("/orders", requireTrust(1, verifier), (req, res) => res.json({ user: req.auth.sub }));
+app.post("/withdraw", requireTrust(3, verifier), handler);
+```
+
+`req.auth` holds the verified claims: `sub`, `trust` (0–3), `acr`, `amr`, `kyc`, `org_id`, `org_role`, and for OAuth clients `scope`, `client_id`, and for delegated agent tokens `act` and `grant`. Tokens are checked with ES256 against the project's JWKS (cached, rotated keys picked up; the algorithm is fixed, never read from the token), `iss`, `aud` and `exp`.
+
+When the trust is too low the middleware answers `403 {"error":"step_up_required"}` with `WWW-Authenticate: Bearer error="insufficient_user_authentication", acr_values="trust:N"` (RFC 9470); your client runs the step-up and retries. With no usable keys it answers `503`: it never lets a request through unverified. Outside Express use `verifier.verify(token)` or `verifyBearer(req.headers.authorization, verifier)`.
+
+### MCP servers
+
+Callisto Auth is the authorization server; your MCP server is the protected resource. Publish its metadata (RFC 9728) and point unauthenticated clients to it:
+
+```ts
+import { createVerifier, protectedResourceHandler, protectedResourceMetadataUrl, requireTrust } from "callisto-sdk/auth";
+
+const resource = "https://mcp.example.com/mcp";
+const issuer = "https://auth.callistosignal.com/p/abcdefghij12";
+const verifier = createVerifier({ url: "https://auth.callistosignal.com", projectRef: "abcdefghij12", audience: false });
+const metadataUrl = protectedResourceMetadataUrl(resource);
+
+app.get(new URL(metadataUrl).pathname, protectedResourceHandler({ resource, authorizationServers: [issuer], scopesSupported: ["orders:read"] }));
+app.use("/mcp", requireTrust(1, verifier, { resourceMetadataUrl: metadataUrl, scopes: ["orders:read"] }));
+```
+
+`audience: false` is for tokens issued to OAuth clients, whose `aud` is not the project ref; pin the audience your clients use when you can.
+
 ## Framework integrations
 
 The SDK ships optional Express and NestJS integrations that auto-report unhandled request errors through the same [error reporter](#error-reporting). They are **capture-only**: the error is always re-thrown / passed along, so your own responses and error handling are never altered. They live behind subpath imports, so the core package stays dependency-free.
